@@ -11,7 +11,7 @@ app.use(express.json())
 
 app.use(
   session({
-    secret: "mysecretkey",
+    secret: process.env.SESSION_SECRET || "mysecretkey",
     resave: false,
     saveUninitialized: true,
   })
@@ -24,7 +24,8 @@ const tasks = [
   { id: 1, title: "Do laundry", description: "The laundry should be clean every day", due: "2023-06-15", done: false },
   { id: 2, title: "Do the dishes", description: "The table should be dished", due: "2023-06-20", done: false },
   { id: 3, title: "Pack suitcase", description: "The suitcase must contain the most relevant items", due: "2023-08-10", done: true }
-]; // Would have done it with new Set(), later but had too less time to change it again
+];
+let nextId = tasks.length + 1;
 
 function isAuthenticated(req, res, next) {
   if (req.session.authenticated)
@@ -41,12 +42,12 @@ function isValid(task) {
 };
 
 app.get("/tasks", isAuthenticated, function (req, res) {
-  res.json(tasks).status(200);
+  res.status(200).json(tasks);
 });
 
 app.post("/tasks", isAuthenticated, function (req, res) {
   const newTask = {
-    id: tasks.length + 1,
+    id: nextId,
     title: req.body.title,
     description: req.body.description,
     due: req.body.due,
@@ -58,6 +59,7 @@ app.post("/tasks", isAuthenticated, function (req, res) {
   }
   else if (isValid(newTask)) {
     tasks.push(newTask);
+    nextId++;
     res.status(201).json(newTask);
   } else {
     res.sendStatus(422)
@@ -69,7 +71,7 @@ app.get("/tasks/:id", isAuthenticated, function (req, res) {
   const task = tasks.find((task) => task.id === parseInt(id));
 
   if (task) {
-    res.json(task).status(200);
+    res.status(200).json(task);
   } else {
     res.status(404).send("Task not found. Try another id");
   }
@@ -80,7 +82,7 @@ app.put("/tasks/:id", isAuthenticated, function (req, res) {
   const taskIndex = tasks.findIndex((task) => task.id === parseInt(id));
 
   if (taskIndex !== -1) {
-    tasks[taskIndex] = { ...tasks[taskIndex], ...req.body };
+    tasks[taskIndex] = { ...tasks[taskIndex], ...req.body, id: tasks[taskIndex].id };
     res.status(201).json(tasks[taskIndex]);
   } else {
     res.status(404).send("Task not found. Try another id");
@@ -89,11 +91,11 @@ app.put("/tasks/:id", isAuthenticated, function (req, res) {
 
 app.delete("/tasks/:id", isAuthenticated, function (req, res) {
   const id = req.params.id;
-  const task = tasks.find((task) => task.id === parseInt(id));
+  const taskIndex = tasks.findIndex((task) => task.id === parseInt(id));
 
-  if (task !== -1) {
-    const deletedTask = tasks.splice(task, 1);
-    res.json(deletedTask[0]).status(204);
+  if (taskIndex !== -1) {
+    tasks.splice(taskIndex, 1);
+    res.sendStatus(204);
   } else {
     res.status(404).send("Task not found. Try another id");
   }
@@ -103,7 +105,9 @@ app.delete("/tasks/:id", isAuthenticated, function (req, res) {
 app.post("/login", function (req, res) {
   const { email, password } = req.body
 
-  if (email != undefined && email.includes("@") && email.includes(".") || email != "" && email.includes("@") && email.includes(".") && password === secretPassword.password) { // Doesn't work for some reason when not applying two times.
+  const isEmail = typeof email === "string" && email.includes("@") && email.includes(".");
+
+  if (isEmail && password === secretPassword.password) {
     req.session.authenticated = true
     req.session.email = email
     res.status(200).json({ email: req.session.email })
@@ -124,7 +128,7 @@ app.delete("/logout", function (req, res) {
   if (req.session.email) {
     req.session.authenticated = false
     delete req.session.email
-    res.send("Successfully logged out").status(204)
+    res.sendStatus(204)
   } else {
     res.send("You're already logged out")
   }
@@ -135,21 +139,9 @@ app.use(function (req, res) {
   res.status(404).json({ error: "Endpoint doesn't exist" })
 })
 
-app.listen(
-  port,
-  console.log(`Listening on port ${port}`)
-)
-
-// automated tests
-function testing() {
-  const task = {
-    title: "ds", description: "get some information", due: "2023-09-10"
-  }
-
-  if (isValid(task)) {
-    console.log("Test passed")
-  } else {
-    console.log("Something went wrong")
-  }
+// Only start the server when the file is run directly, not when the tests import it
+if (require.main === module) {
+  app.listen(port, () => console.log(`Listening on port ${port}`))
 }
-testing()
+
+module.exports = app
